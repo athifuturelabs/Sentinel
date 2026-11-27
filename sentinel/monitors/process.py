@@ -26,6 +26,18 @@ class ProcessMonitor(Monitor):
         self._seen: set[tuple[int, float]] = set()
         self._procs: dict[int, psutil.Process] = {}
 
+    def replaced_by_update(self, path: str) -> bool:
+        """True when a deleted executable was swapped for a new file at the same system path.
+
+        That is what package managers do. memfd/anonymous executables, files that are simply
+        gone, and anything in temp directories still count as fileless.
+        """
+        if not path.startswith(("/usr/", "/bin/", "/sbin/", "/lib", "/opt/", "/snap/")):
+            return False
+        if any(bp in path.lower() for bp in self.bad_paths):
+            return False
+        return os.path.isfile(path)
+
     def analyze(self, info: dict) -> list[tuple[str, str, dict]]:
         """Pure function over process info -> list of (severity, title, details)."""
         findings = []
@@ -43,7 +55,11 @@ class ProcessMonitor(Monitor):
         if exe and any(p in exe for p in self.bad_paths):
             findings.append(("high", "Process executing from temp/world-writable dir", {"exe": exe}))
         if info.get("exe_deleted") or exe.endswith(" (deleted)"):
-            findings.append(("critical", "Process running from deleted binary (fileless)", {"exe": exe}))
+            if info.get("exe_replaced"):
+                # A package update swapped the file while the program ran; a fresh copy is on disk.
+                findings.append(("info", "Process running outdated binary (restart after update)", {"exe": exe}))
+            else:
+                findings.append(("critical", "Process running from deleted binary (fileless)", {"exe": exe}))
         return findings
 
     def check(self) -> Iterable[Alert]:
@@ -56,7 +72,10 @@ class ProcessMonitor(Monitor):
             if ident not in self._seen:
                 self._seen.add(ident)
                 try:  # psutil strips " (deleted)"; read the raw link on Linux
-                    info["exe_deleted"] = os.readlink(f"/proc/{pid}/exe").endswith(" (deleted)")
+                    raw = os.readlink(f"/proc/{pid}/exe")
+                    info["exe_deleted"] = raw.endswith(" (deleted)")
+                    if info["exe_deleted"]:
+                        info["exe_replaced"] = self.replaced_by_update(raw[: -len(" (deleted)")])
                 except OSError:
                     pass
                 for sev, title, details in self.analyze(info):

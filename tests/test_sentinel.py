@@ -339,3 +339,42 @@ def test_deb_build_script(tmp_path):
                  "./usr/share/applications/io.github.athifuturelabs.Sentinel.desktop", "./etc/sentinel/config.yaml"):
         assert path in listing, path
     assert "__pycache__" not in listing
+
+
+def test_deleted_binary_after_package_update_is_not_critical(cfg, ctx, tmp_path, monkeypatch):
+    pm = ProcessMonitor(cfg["monitors"]["process"], ctx)
+    # upgraded in place: new copy exists at the same system path
+    assert pm.replaced_by_update("/usr/bin/env")
+    upd = pm.analyze({"name": "ibus-x11", "exe": "/usr/bin/env", "cmdline": [], "exe_deleted": True,
+                      "exe_replaced": True})
+    assert upd == [("info", "Process running outdated binary (restart after update)", {"exe": "/usr/bin/env"})]
+    # truly fileless: memfd, vanished files, temp dirs
+    for path in ("/memfd:payload", "/usr/bin/definitely-not-here-xyz", "/tmp/x"):
+        assert not pm.replaced_by_update(path)
+    sev = pm.analyze({"name": "x", "exe": "/memfd:payload", "cmdline": [], "exe_deleted": True,
+                      "exe_replaced": False})
+    assert sev[0][0] == "critical"
+
+
+def test_real_upgraded_process_detected_as_outdated(cfg, ctx, tmp_path):
+    """Run a copy from a system-like path, replace the file, and check the live classification."""
+    import shutil as _sh
+    pm = ProcessMonitor(cfg["monitors"]["process"], ctx)
+    d = "/opt/sentinel-test-upgrade"
+    os.makedirs(d, exist_ok=True)
+    exe = os.path.join(d, "svc")
+    _sh.copy("/bin/sleep", exe)
+    proc = subprocess.Popen([exe, "30"])
+    try:
+        time.sleep(0.3)
+        os.remove(exe)
+        _sh.copy("/bin/sleep", exe)          # what dpkg does: unlink + new file
+        alerts = [a for a in pm.check() if a.indicators.get("pid") == proc.pid]
+        assert [a.severity for a in alerts] == ["info"], [(a.severity, a.title) for a in alerts]
+        os.remove(exe)                        # now gone for good -> fileless
+        pm2 = ProcessMonitor(cfg["monitors"]["process"], ctx)
+        alerts = [a for a in pm2.check() if a.indicators.get("pid") == proc.pid]
+        assert [a.severity for a in alerts] == ["critical"]
+    finally:
+        proc.kill()
+        _sh.rmtree(d, ignore_errors=True)
