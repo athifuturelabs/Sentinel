@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Sentinel
+GenericName=Security Dashboard
+Comment=Host and network defense: alerts, blocked IPs, malware scans and hardening audit
+Exec=sentinel app
+Icon=io.github.athifuturelabs.Sentinel
+Terminal=false
+Categories=System;Security;Monitor;
+Keywords=security;firewall;intrusion;malware;yara;ids;
+StartupNotify=true
+StartupWMClass=io.github.athifuturelabs.Sentinel
+SingleMainWindow=true

@@ -17,6 +17,20 @@ It **detects**, **alerts**, and optionally **responds** (blocks IPs, kills proce
 ![Sentinel dashboard](docs/dashboard-dark.png)
 
 ## Install
+
+### Ubuntu / Debian package (recommended)
+Installs the background service and the **Sentinel desktop app**.
+```bash
+./packaging/build-deb.sh                         # -> dist/sentinel-defense_<version>_all.deb
+sudo apt install ./dist/sentinel-defense_*_all.deb
+```
+* The service starts right away in **dry-run** mode, with its config in `/etc/sentinel/config.yaml`.
+* Open **Sentinel** from the app grid, or run `sentinel app`. The dashboard opens in a native window (GTK + WebKit)
+  and signs in automatically for members of the `sentinel` group. The admin who installed the package is added
+  to that group; log out and back in once.
+* `sudo apt remove sentinel-defense` stops the service and lifts any blocks. `purge` also deletes config, alerts and the group.
+
+### pip
 ```bash
 pip install ".[all]"          # + scapy (packet IDS) and yara-python (malware scanning)
 ```
@@ -55,7 +69,9 @@ sudo systemctl enable --now sentinel
 * Loopback and `response.whitelist` CIDRs are never blocked — **add your own admin IP/LAN there**.
 * `firewall --apply` refuses to run without port 22 allowed unless `--force`, and validates with `nft -c` first.
 
-## Web dashboard
+## Web dashboard & desktop app
+![Sentinel desktop app](docs/desktop-app.png)
+
 Live KPIs, a 24-hour severity timeline, a searchable and filterable alert feed (click a row for details or to block its IP),
 block/unblock management, a hardening audit you can run from the page, and on-demand YARA scans. It refreshes every 5 seconds
 and supports light and dark themes and phone screens.

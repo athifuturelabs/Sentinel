@@ -1,0 +1,50 @@
+# Sentinel system configuration (installed by the sentinel-defense package).
+# Keys not listed here use the defaults; see /usr/share/doc/sentinel-defense/config.example.yaml.
+# After editing: sudo systemctl restart sentinel
+
+state_dir: /var/lib/sentinel
+
+alerts:
+  min_severity: low
+  console: true                 # shows up in: journalctl -u sentinel -f
+  jsonl_path: /var/lib/sentinel/alerts.jsonl
+  webhook_url: null             # Slack/Discord/generic webhook for medium+ alerts
+
+dashboard:
+  enabled: true
+  host: 127.0.0.1               # local only; reach it remotely through an SSH tunnel or bind a VPN address
+  port: 8765
+
+response:
+  enabled: true
+  dry_run: true                 # log what would be blocked; set false once alerts look right
+  block_ttl_seconds: 3600
+  kill_malicious_processes: false
+  quarantine_malware: false
+  # Never blocked. Private ranges are included so a bad rule can't lock you out of your own LAN.
+  whitelist:
+    - 127.0.0.0/8
+    - ::1/128
+    - 10.0.0.0/8
+    - 172.16.0.0/12             # includes Docker networks
+    - 192.168.0.0/16
+    - 100.64.0.0/10             # Tailscale / CGNAT
+    - fd7a:115c:a1e0::/48       # Tailscale IPv6
+    - fe80::/10
+
+threat_intel:
+  ip_blocklist_urls:
+    - https://feodotracker.abuse.ch/downloads/ipblocklist.txt
+    - https://www.spamhaus.org/drop/drop.txt
+
+monitors:
+  fim:
+    paths: [/etc/passwd, /etc/shadow, /etc/group, /etc/sudoers, /etc/sudoers.d, /etc/ssh/sshd_config,
+            /etc/ssh/sshd_config.d, /etc/hosts, /etc/crontab, /etc/cron.d, /etc/systemd/system, /etc/ufw,
+            /usr/bin, /usr/sbin, /root/.ssh, "/home/*/.ssh/authorized_keys"]
+  logwatch:
+    files: [/var/log/auth.log, /var/log/secure]
+  yara:
+    paths: [/tmp, /var/tmp, /dev/shm, /var/www, "/home/*/Downloads"]
+  ids:
+    enabled: false              # needs python3-scapy; enable after tuning the rest

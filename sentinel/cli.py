@@ -11,6 +11,8 @@ import time
 from sentinel import __version__
 from sentinel.config import load_config
 
+SYSTEM_CONFIG = "/etc/sentinel/config.yaml"
+
 
 def _setup_logging(verbose: bool) -> None:
     logging.basicConfig(level=logging.DEBUG if verbose else logging.INFO,
@@ -158,6 +160,11 @@ def cmd_yara(cfg, args) -> int:
     return 3 if hits else 0
 
 
+def cmd_app(cfg, args) -> int:
+    from sentinel.desktop import main as app_main
+    return app_main(args.config, force_browser=args.browser)
+
+
 def cmd_alerts(cfg, args) -> int:
     path = cfg["alerts"]["jsonl_path"]
     try:
@@ -219,12 +226,20 @@ def main(argv: list[str] | None = None) -> int:
     y.add_argument("--quarantine", action="store_true", help="move matching files to quarantine")
     y.set_defaults(fn=cmd_yara)
 
+    ap = sub.add_parser("app", help="open the dashboard in a desktop window")
+    ap.add_argument("--browser", action="store_true", help="use a browser window instead of the native one")
+    ap.set_defaults(fn=cmd_app)
+
     al = sub.add_parser("alerts", help="show recent alerts")
     al.add_argument("-n", type=int, default=50)
     al.set_defaults(fn=cmd_alerts)
 
     args = p.parse_args(argv)
     _setup_logging(args.verbose)
+    if args.cmd == "app":  # GUI reads the system config itself; must not need root
+        return args.fn(None, args)
+    if args.config is None and os.geteuid() == 0 and os.path.exists(SYSTEM_CONFIG):
+        args.config = SYSTEM_CONFIG  # root uses the service's config and state by default
     cfg = load_config(args.config)
     return args.fn(cfg, args)
 

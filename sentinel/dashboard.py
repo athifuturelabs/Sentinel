@@ -34,8 +34,10 @@ def load_token(cfg: dict) -> str:
         return path.read_text().strip()
     except OSError:
         tok = secrets.token_urlsafe(24)
-        path.write_text(tok)
-        os.chmod(path, 0o600)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(tok)
+        os.chmod(path, 0o640)  # owner + service group (`sentinel` when installed from the .deb)
         return tok
 
 
@@ -207,10 +209,19 @@ def make_handler(state: DashboardState):
 def serve(cfg: dict, stop: threading.Event | None = None) -> None:
     state = DashboardState(cfg)
     host, port = cfg["dashboard"]["host"], int(cfg["dashboard"]["port"])
-    httpd = ThreadingHTTPServer((host, port), make_handler(state))
+    try:
+        httpd = ThreadingHTTPServer((host, port), make_handler(state))
+    except OSError as e:
+        log.error("dashboard: cannot listen on %s:%d (%s) - is another Sentinel running? "
+                  "Change dashboard.port in the config.", host, port, e.strerror or e)
+        return
     httpd.daemon_threads = True
     shown = "localhost" if host in ("127.0.0.1", "::1") else host
-    log.info("dashboard: http://%s:%d/#token=%s", shown, port, state.token)
+    if cfg["dashboard"].get("token"):
+        log.info("dashboard: http://%s:%d/ (token from config)", shown, port)
+    else:  # never write the token itself to logs/journal
+        log.info("dashboard: http://%s:%d/  token: %s", shown, port,
+                 Path(cfg["state_dir"]) / "dashboard_token")
     if host not in ("127.0.0.1", "::1", "localhost"):
         log.warning("dashboard bound to %s without TLS - prefer 127.0.0.1 + SSH tunnel", host)
     if stop is None:

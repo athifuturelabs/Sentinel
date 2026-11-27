@@ -218,7 +218,8 @@ pre { margin: 0; font: 12px/1.5 var(--mono); white-space: pre-wrap; word-break: 
 <div class="overlay" id="login" hidden>
   <form class="login" id="login-form">
     <h1>Sentinel console</h1>
-    <p>Enter the access token printed when the dashboard started (also in <span class="mono">~/.sentinel/dashboard_token</span>).</p>
+    <p>Enter the access token. For the system service run <span class="mono">sudo cat /var/lib/sentinel/dashboard_token</span>
+      (members of the <span class="mono">sentinel</span> group are signed in automatically by the desktop app).</p>
     <div class="row"><input type="text" id="token-in" placeholder="token" aria-label="Access token" autofocus>
       <button class="btn" type="submit">Unlock</button></div>
     <p class="small" id="login-err" style="color:var(--critical);margin:10px 0 0"></p>

@@ -286,3 +286,56 @@ def test_ufw_detected_from_config_without_root(tmp_path, monkeypatch):
     assert audit.check_firewall()[0].status == audit.PASS
     files["/etc/default/ufw"] = 'DEFAULT_INPUT_POLICY="ACCEPT"\n'
     assert audit.check_firewall()[0].status == audit.WARN
+
+
+# ---------------- desktop app ----------------
+def test_desktop_resolves_token_and_url(tmp_path, monkeypatch):
+    from sentinel import desktop
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "dashboard_token").write_text("tok123\n")
+    cfgp = tmp_path / "c.yaml"
+    cfgp.write_text(f"state_dir: {state}\ndashboard: {{host: 0.0.0.0, port: 9999}}\n")
+    host, port, token, hint = desktop.resolve_target(str(cfgp))
+    assert (host, port, token, hint) == ("127.0.0.1", 9999, "tok123", "")
+    assert desktop.dashboard_url(host, port, token) == "http://127.0.0.1:9999/#token=tok123"
+    assert desktop.dashboard_url("::1", 1, None) == "http://[::1]:1/"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read any file")
+def test_desktop_hint_when_token_unreadable(tmp_path, monkeypatch):
+    from sentinel import desktop
+    tok = tmp_path / "dashboard_token"
+    tok.write_text("x")
+    tok.chmod(0)
+    monkeypatch.setattr(desktop, "TOKEN_CANDIDATES", [str(tok)])
+    _, _, token, hint = desktop.resolve_target(str(tmp_path / "missing.yaml"))
+    assert token is None and "usermod -aG sentinel" in hint
+
+
+def test_desktop_waiting_detection():
+    from sentinel import desktop
+    import socket as _s
+    srv = _s.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen()
+    port = srv.getsockname()[1]
+    assert desktop.is_up("127.0.0.1", port)
+    srv.close()
+    assert not desktop.is_up("127.0.0.1", port)
+
+
+def test_deb_build_script(tmp_path):
+    import shutil as _sh
+    if not _sh.which("dpkg-deb"):
+        pytest.skip("dpkg-deb not available")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    r = subprocess.run(["bash", os.path.join(root, "packaging", "build-deb.sh")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    deb = r.stdout.strip().split("Built ")[-1].split(" (")[0]
+    listing = subprocess.run(["dpkg-deb", "--contents", deb], capture_output=True, text=True).stdout
+    for path in ("./usr/bin/sentinel", "./usr/lib/sentinel/sentinel/web/index.html",
+                 "./usr/lib/sentinel/sentinel/rules/sentinel_core.yar", "./usr/lib/systemd/system/sentinel.service",
+                 "./usr/share/applications/io.github.athifuturelabs.Sentinel.desktop", "./etc/sentinel/config.yaml"):
+        assert path in listing, path
+    assert "__pycache__" not in listing

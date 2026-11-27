@@ -1,0 +1,24 @@
+[Unit]
+Description=Sentinel host & network defense
+Documentation=https://github.com/athifuturelabs/Sentinel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/sentinel -c /etc/sentinel/config.yaml run
+Restart=always
+RestartSec=5
+User=root
+# Files the service creates (alerts, dashboard token) are readable by the `sentinel` group,
+# which is how the desktop app signs in without sudo.
+Group=sentinel
+UMask=0027
+StateDirectory=sentinel
+StateDirectoryMode=0750
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/var/lib/sentinel
+
+[Install]
+WantedBy=multi-user.target

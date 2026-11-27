@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import fnmatch
+import glob
 import hashlib
 import json
 import os
@@ -45,7 +46,8 @@ class FileIntegrityMonitor(Monitor):
 
     def _iter_files(self) -> Iterable[str]:
         roots, seen = [], set()
-        for r in self.paths:  # collapse /bin -> /usr/bin style aliases
+        expanded = [m for r in self.paths for m in (sorted(glob.glob(r)) if glob.has_magic(r) else [r])]
+        for r in expanded:  # collapse /bin -> /usr/bin style aliases
             real = os.path.realpath(r)
             if real not in seen:
                 seen.add(real)

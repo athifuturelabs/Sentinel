@@ -1,6 +1,7 @@
 """Periodic YARA scanning of drop zones and of new processes' executables."""
 from __future__ import annotations
 
+import glob
 import os
 from typing import Iterable
 
@@ -52,7 +53,8 @@ class YaraMonitor(Monitor):
         if not self.scanner:
             return
         live = set()
-        for root in self.paths:
+        roots = [m for r in self.paths for m in (sorted(glob.glob(r)) if glob.has_magic(r) else [r])]
+        for root in roots:
             for p in self.scanner.iter_files(root):
                 live.add(p)
                 if self._changed(self._file_cache, p):  # only new/modified files

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sentinel-defense"
-version = "0.1.0"
+version = "0.2.0"
 description = "Host and network defense system: FIM, process/network monitoring, IDS, log analysis, active response, hardening audit."
 requires-python = ">=3.10"
 dependencies = ["psutil>=5.9", "pyyaml>=6.0"]
@@ -13,6 +13,7 @@ dependencies = ["psutil>=5.9", "pyyaml>=6.0"]
 ids = ["scapy>=2.5"]
 yara = ["yara-python>=4.3"]
 all = ["scapy>=2.5", "yara-python>=4.3"]
+desktop = ["PyGObject>=3.42"]
 dev = ["pytest>=7"]
 
 [project.scripts]
