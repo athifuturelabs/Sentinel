@@ -1,0 +1,49 @@
+# Sentinel configuration. Every key is optional; omitted keys use these defaults.
+state_dir: /root/.sentinel
+alerts: {min_severity: low, console: true, jsonl_path: '{state_dir}/alerts.jsonl', webhook_url: null, dedup_seconds: 300}
+response:
+  enabled: false
+  dry_run: true
+  block_backend: auto
+  block_ttl_seconds: 3600
+  kill_malicious_processes: false
+  quarantine_dir: '{state_dir}/quarantine'
+  whitelist: [127.0.0.0/8, '::1/128']
+threat_intel:
+  ip_blocklist_files: []
+  ip_blocklist_urls: []
+  refresh_seconds: 21600
+monitors:
+  fim:
+    enabled: true
+    interval: 300
+    paths: [/etc/passwd, /etc/shadow, /etc/group, /etc/sudoers, /etc/sudoers.d, /etc/ssh/sshd_config, /etc/hosts,
+      /etc/crontab, /etc/cron.d, /etc/systemd/system, /usr/bin, /usr/sbin, /bin, /sbin, /root/.ssh]
+    exclude: ['*.swp', '*.tmp', '*~']
+    max_file_mb: 50
+  process:
+    enabled: true
+    interval: 15
+    suspicious_names: [nc, ncat, netcat, socat, mimikatz, xmrig, minerd, cpuminer, hydra, masscan, chisel, ngrok,
+      psexec, lazagne, procdump]
+    suspicious_paths: [/tmp/, /var/tmp/, /dev/shm/, \AppData\Local\Temp\]
+    suspicious_cmdline: [bash -i\s*>&\s*/dev/tcp/, /dev/tcp/\d, 'nc(at)?\s+.*-e\s', 'python[23]?\s+-c\s+.*socket',
+      'powershell.*-enc(odedcommand)?\s', powershell.*downloadstring, 'curl[^|]*\|\s*(ba)?sh', 'wget[^|]*\|\s*(ba)?sh',
+      'base64\s+-d[^|]*\|\s*(ba)?sh', certutil.*-urlcache, 'stratum\+tcp://']
+    cpu_threshold: 90.0
+    cpu_sustain_checks: 4
+  network:
+    enabled: true
+    interval: 20
+    suspicious_ports: [4444, 5555, 6666, 6667, 1337, 31337, 3333, 14444, 9001, 9050]
+    allowed_listen_ports: null
+    max_connections_per_remote: 100
+  logwatch:
+    enabled: true
+    interval: 10
+    files: [/var/log/auth.log, /var/log/secure]
+    bruteforce_threshold: 5
+    bruteforce_window: 300
+  ids: {enabled: false, interface: null, portscan_ports: 15, portscan_window: 10, synflood_rate: 200, icmpflood_rate: 100,
+    dns_label_max: 50, dns_entropy_min: 4.0}
+

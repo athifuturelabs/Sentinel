@@ -1,0 +1,17 @@
+[Unit]
+Description=Sentinel host & network defense
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/sentinel -c /etc/sentinel/config.yaml run
+Restart=always
+RestartSec=5
+# Needs root for socket visibility, auth logs, firewall and packet capture.
+User=root
+NoNewPrivileges=true
+ProtectHome=read-only
+PrivateTmp=false
+
+[Install]
+WantedBy=multi-user.target
