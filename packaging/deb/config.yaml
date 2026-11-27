@@ -42,6 +42,14 @@ monitors:
     paths: [/etc/passwd, /etc/shadow, /etc/group, /etc/sudoers, /etc/sudoers.d, /etc/ssh/sshd_config,
             /etc/ssh/sshd_config.d, /etc/hosts, /etc/crontab, /etc/cron.d, /etc/systemd/system, /etc/ufw,
             /usr/bin, /usr/sbin, /root/.ssh, "/home/*/.ssh/authorized_keys"]
+  process:
+    # Programs that legitimately run from temp folders (AppImages, extracted bundles).
+    # They skip the temp-folder, tool-name and high-CPU checks; reverse shells, fileless
+    # execution and YARA still apply. The file must not be writable by other users.
+    trusted: []
+    # Examples:
+    # - {exe: "/tmp/.mount_Nextcl*/usr/bin/nextcloud", user: yourname}     # Nextcloud desktop AppImage
+    # - {exe: "/tmp/appimage_extracted_*/usr/bin/coolwsd", user: root}      # Collabora (Nextcloud Office)
   logwatch:
     files: [/var/log/auth.log, /var/log/secure]
   yara:

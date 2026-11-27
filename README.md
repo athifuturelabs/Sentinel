@@ -90,6 +90,22 @@ A rule file that fails to compile is skipped with a warning rather than disablin
 to control alert severity. With `response.quarantine_malware: true`, `high`+ matches are moved to quarantine (read-only, with
 a `.meta.json` recording the original path).
 
+## Trusted programs
+Some legitimate software runs from temp folders: AppImages mount at `/tmp/.mount_*`, and Nextcloud Office extracts
+Collabora to `/tmp/appimage_extracted_*`. Mark them as known in `monitors.process.trusted`:
+```yaml
+monitors:
+  process:
+    trusted:
+      - {exe: "/tmp/.mount_Nextcl*/usr/bin/nextcloud", user: alice}
+      - {exe: "/tmp/appimage_extracted_*/usr/bin/coolwsd", user: root}
+      - {exe: "/tmp/appimage_extracted_*/usr/bin/coolforkit-ns", user: root}
+```
+A rule matches the full executable path (glob, case-sensitive), optionally the user and the process name.
+It only applies when the executable is not writable by group or others and is owned by root or the process's
+own user, so a dropped or tampered file can't borrow the trust. Trusted programs skip the temp-folder, tool-name and
+high-CPU checks only: reverse-shell command lines, fileless execution and YARA malware scans still apply.
+
 ## Alerts
 Console (colored), JSONL (`~/.sentinel/alerts.jsonl` — easy to ship to a SIEM / Loki / Elastic),
 and an optional webhook (Slack/Discord/generic JSON) for `medium`+. Identical alerts are deduplicated for 5 min.

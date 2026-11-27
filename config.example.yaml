@@ -32,6 +32,7 @@ monitors:
     suspicious_cmdline: [bash -i\s*>&\s*/dev/tcp/, /dev/tcp/\d, 'nc(at)?\s+.*-e\s', 'python[23]?\s+-c\s+.*socket',
       'powershell.*-enc(odedcommand)?\s', powershell.*downloadstring, 'curl[^|]*\|\s*(ba)?sh', 'wget[^|]*\|\s*(ba)?sh',
       'base64\s+-d[^|]*\|\s*(ba)?sh', certutil.*-urlcache, 'stratum\+tcp://']
+    trusted: []
     cpu_threshold: 90.0
     cpu_sustain_checks: 4
   network:

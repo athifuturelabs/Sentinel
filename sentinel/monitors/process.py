@@ -1,8 +1,11 @@
 """Process monitoring: known-bad tools, reverse shells, temp-dir execution, miners."""
 from __future__ import annotations
 
+import fnmatch
 import os
+import pwd
 import re
+import stat
 from collections import defaultdict
 from typing import Iterable
 
@@ -25,6 +28,58 @@ class ProcessMonitor(Monitor):
         self._cpu_hits: dict[int, int] = defaultdict(int)
         self._seen: set[tuple[int, float]] = set()
         self._procs: dict[int, psutil.Process] = {}
+        self.trusted = []
+        for r in cfg.get("trusted", []) or []:
+            try:
+                self.trusted.append(self._rule(r))
+            except (ValueError, TypeError) as e:  # a bad rule must not stop monitoring
+                self.log.error("ignoring %s", e)
+        self._trusted_pids: set[int] = set()
+
+    @staticmethod
+    def _rule(r) -> dict:
+        rule = {"exe": r} if isinstance(r, str) else dict(r)
+        if not rule.get("exe") or not str(rule["exe"]).startswith("/"):
+            raise ValueError(f"trusted program rule needs an absolute 'exe' path or glob: {r!r}")
+        return rule
+
+    @staticmethod
+    def _exe_file_safe(exe: str, user: str | None) -> bool:
+        """The binary must not be writable by group/others and must belong to root or the process owner.
+
+        Otherwise anyone able to write that file could run code under the trusted label.
+        """
+        try:
+            st = os.stat(exe)
+        except OSError:
+            return False
+        if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            return False
+        if st.st_uid == 0:
+            return True
+        try:
+            return pwd.getpwuid(st.st_uid).pw_name == user
+        except KeyError:
+            return False
+
+    def trusted_rule(self, info: dict) -> str | None:
+        """Return the matching rule's exe pattern if this process is a trusted program."""
+        exe = info.get("exe") or ""
+        if not exe or not self.trusted or info.get("exe_deleted"):
+            return None
+        for rule in self.trusted:
+            if not fnmatch.fnmatchcase(exe, rule["exe"]):
+                continue
+            if rule.get("user") and info.get("username") != rule["user"]:
+                continue
+            if rule.get("name") and not fnmatch.fnmatchcase(info.get("name") or "", rule["name"]):
+                continue
+            if not self._exe_file_safe(exe, info.get("username")):
+                self.log.warning("trusted rule %s matched %s but the file is writable by others; not trusting it",
+                                 rule["exe"], exe)
+                continue
+            return rule["exe"]
+        return None
 
     def replaced_by_update(self, path: str) -> bool:
         """True when a deleted executable was swapped for a new file at the same system path.
@@ -42,18 +97,22 @@ class ProcessMonitor(Monitor):
         """Pure function over process info -> list of (severity, title, details)."""
         findings = []
         name = (info.get("name") or "").lower()
-        exe = (info.get("exe") or "").lower()
+        exe_orig = info.get("exe") or ""
+        exe = exe_orig.lower()
         cmd = " ".join(info.get("cmdline") or [])
         base = os.path.splitext(name)[0]
-        if base in self.bad_names:
+        # Trusted programs skip only the noisy heuristics (name, temp-dir location, CPU);
+        # reverse-shell command lines, fileless execution and YARA still apply.
+        trusted = info.get("trusted", False)
+        if base in self.bad_names and not trusted:
             findings.append(("high", "Suspicious tool running", {"name": name}))
         for rx in self.bad_cmd:
             if rx.search(cmd):
                 findings.append(("critical", "Malicious command line pattern",
                                  {"pattern": rx.pattern, "cmdline": cmd[:300]}))
                 break
-        if exe and any(p in exe for p in self.bad_paths):
-            findings.append(("high", "Process executing from temp/world-writable dir", {"exe": exe}))
+        if exe and any(p in exe for p in self.bad_paths) and not trusted:
+            findings.append(("high", "Process executing from temp/world-writable dir", {"exe": exe_orig}))
         if info.get("exe_deleted") or exe.endswith(" (deleted)"):
             if info.get("exe_replaced"):
                 # A package update swapped the file while the program ran; a fresh copy is on disk.
@@ -78,6 +137,9 @@ class ProcessMonitor(Monitor):
                         info["exe_replaced"] = self.replaced_by_update(raw[: -len(" (deleted)")])
                 except OSError:
                     pass
+                info["trusted"] = bool(self.trusted_rule(info))
+                if info["trusted"]:
+                    self._trusted_pids.add(pid)
                 for sev, title, details in self.analyze(info):
                     yield Alert(sev, self.name, title,
                                 {**details, "user": info.get("username")},
@@ -88,7 +150,7 @@ class ProcessMonitor(Monitor):
                 cpu = p.cpu_percent(None)
             except psutil.Error:
                 continue
-            if cpu >= self.cpu_threshold:
+            if cpu >= self.cpu_threshold and pid not in self._trusted_pids:
                 self._cpu_hits[pid] += 1
                 if self._cpu_hits[pid] == self.cpu_sustain:
                     yield Alert("medium", self.name, "Sustained high CPU (possible cryptominer)",
@@ -100,4 +162,5 @@ class ProcessMonitor(Monitor):
             if pid not in live:
                 self._procs.pop(pid, None)
                 self._cpu_hits.pop(pid, None)
+                self._trusted_pids.discard(pid)
         self._seen = {s for s in self._seen if s[0] in live}

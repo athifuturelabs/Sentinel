@@ -70,6 +70,9 @@ DEFAULTS: dict[str, Any] = {
                 r"powershell.*downloadstring", r"curl[^|]*\|\s*(ba)?sh", r"wget[^|]*\|\s*(ba)?sh",
                 r"base64\s+-d[^|]*\|\s*(ba)?sh", r"certutil.*-urlcache", r"stratum\+tcp://",
             ],
+            # Known programs that legitimately run from temp dirs (AppImages etc.). Each entry is an
+            # absolute exe path/glob, or {exe, user, name}. See README "Trusted programs".
+            "trusted": [],
             "cpu_threshold": 90.0,     # sustained CPU % (possible miner)
             "cpu_sustain_checks": 4,
         },
