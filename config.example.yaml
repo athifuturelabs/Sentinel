@@ -1,5 +1,6 @@
 # Sentinel configuration. Every key is optional; omitted keys use these defaults.
 state_dir: /root/.sentinel
+dashboard: {enabled: false, host: 127.0.0.1, port: 8765, token: null}
 alerts: {min_severity: low, console: true, jsonl_path: '{state_dir}/alerts.jsonl', webhook_url: null, dedup_seconds: 300}
 response:
   enabled: false
@@ -7,6 +8,7 @@ response:
   block_backend: auto
   block_ttl_seconds: 3600
   kill_malicious_processes: false
+  quarantine_malware: false
   quarantine_dir: '{state_dir}/quarantine'
   whitelist: [127.0.0.0/8, '::1/128']
 threat_intel:
@@ -44,6 +46,15 @@ monitors:
     files: [/var/log/auth.log, /var/log/secure]
     bruteforce_threshold: 5
     bruteforce_window: 300
+  yara:
+    enabled: true
+    interval: 120
+    paths: [/tmp, /var/tmp, /dev/shm, ~/Downloads, /var/www]
+    rule_dirs: []
+    include_bundled: true
+    scan_processes: true
+    max_file_mb: 64
+    exclude: ['*/.git/*', '*.iso', '*/node_modules/*']
   ids: {enabled: false, interface: null, portscan_ports: 15, portscan_window: 10, synflood_rate: 200, icmpflood_rate: 100,
     dns_label_max: 50, dns_entropy_min: 4.0}
 

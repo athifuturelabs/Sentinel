@@ -21,6 +21,12 @@ _DEFAULT_WATCH = (
 
 DEFAULTS: dict[str, Any] = {
     "state_dir": os.path.expanduser("~/.sentinel"),
+    "dashboard": {
+        "enabled": False,
+        "host": "127.0.0.1",          # keep local; use an SSH tunnel for remote access
+        "port": 8765,
+        "token": None,                # null = generate one into {state_dir}/dashboard_token
+    },
     "alerts": {
         "min_severity": "low",
         "console": True,
@@ -34,6 +40,7 @@ DEFAULTS: dict[str, Any] = {
         "block_backend": "auto",      # auto | nftables | iptables | netsh | pf
         "block_ttl_seconds": 3600,    # auto-unblock after this; 0 = permanent
         "kill_malicious_processes": False,
+        "quarantine_malware": False,  # move files matching YARA rules (high+) into quarantine
         "quarantine_dir": "{state_dir}/quarantine",
         "whitelist": ["127.0.0.0/8", "::1/128"],
     },
@@ -79,6 +86,17 @@ DEFAULTS: dict[str, Any] = {
             "files": ["/var/log/auth.log", "/var/log/secure"],
             "bruteforce_threshold": 5,
             "bruteforce_window": 300,
+        },
+        "yara": {
+            "enabled": True,           # requires yara-python; disables itself if missing
+            "interval": 120,
+            "paths": ([r"~\Downloads", r"C:\Users\Public", r"C:\Windows\Temp"] if IS_WINDOWS
+                      else ["/tmp", "/var/tmp", "/dev/shm", "~/Downloads", "/var/www"]),
+            "rule_dirs": [],           # extra .yar/.yara files or folders (e.g. YARA-Forge core set)
+            "include_bundled": True,
+            "scan_processes": True,    # scan executables of newly started processes
+            "max_file_mb": 64,
+            "exclude": ["*/.git/*", "*.iso", "*/node_modules/*"],
         },
         "ids": {
             "enabled": False,          # requires root + scapy

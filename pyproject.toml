@@ -11,6 +11,8 @@ dependencies = ["psutil>=5.9", "pyyaml>=6.0"]
 
 [project.optional-dependencies]
 ids = ["scapy>=2.5"]
+yara = ["yara-python>=4.3"]
+all = ["scapy>=2.5", "yara-python>=4.3"]
 dev = ["pytest>=7"]
 
 [project.scripts]
@@ -18,3 +20,6 @@ sentinel = "sentinel.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["sentinel*"]
+
+[tool.setuptools.package-data]
+sentinel = ["rules/*.yar", "web/*.html"]

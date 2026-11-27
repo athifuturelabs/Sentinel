@@ -24,6 +24,26 @@ from sentinel.alerts import SEVERITIES, Alert
 log = logging.getLogger("sentinel.response")
 
 NFT_TABLE = "sentinel"
+NFT_SETUP_SCRIPT = f"""
+table inet {NFT_TABLE} {{
+  set blocked4 {{
+    type ipv4_addr; flags interval;
+  }}
+  set blocked6 {{
+    type ipv6_addr; flags interval;
+  }}
+  chain input {{
+    type filter hook input priority -10; policy accept;
+    ip saddr @blocked4 drop
+    ip6 saddr @blocked6 drop
+  }}
+  chain output {{
+    type filter hook output priority -10; policy accept;
+    ip daddr @blocked4 drop
+    ip6 daddr @blocked6 drop
+  }}
+}}
+"""
 
 
 def _run(cmd: list[str]) -> bool:
@@ -56,6 +76,7 @@ class Responder:
         self.dry_run = cfg.get("dry_run", True)
         self.ttl = cfg.get("block_ttl_seconds", 3600)
         self.kill_enabled = cfg.get("kill_malicious_processes", False)
+        self.quarantine_enabled = cfg.get("quarantine_malware", False)
         self.quarantine_dir = Path(cfg.get("quarantine_dir", os.path.join(state_dir, "quarantine")))
         backend = cfg.get("block_backend", "auto")
         self.backend = detect_backend() if backend == "auto" else backend
@@ -99,6 +120,9 @@ class Responder:
         pid = alert.indicators.get("pid")
         if pid and self.kill_enabled and sev >= SEVERITIES.index("critical"):
             self.kill_process(int(pid), reason=alert.title)
+        path = alert.indicators.get("path")
+        if path and alert.details.get("yara") and self.quarantine_enabled and sev >= SEVERITIES.index("high"):
+            self.quarantine(path)
 
     # ---------- actions ----------
     def block_ip(self, ip: str, reason: str = "", ttl: int | None = None) -> bool:
@@ -106,6 +130,7 @@ class Responder:
             log.info("not blocking whitelisted %s", ip)
             return False
         with self._lock:
+            self._blocks = self._load_state()
             if ip in self._blocks:
                 return True
             ttl = self.ttl if ttl is None else ttl
@@ -124,6 +149,7 @@ class Responder:
             if self.dry_run:
                 log.warning("[DRY-RUN] would unblock %s", ip)
                 return True
+            self._blocks = self._load_state()
             ok = self._fw_unblock(ip)
             self._blocks.pop(ip, None)
             self._save_state()
@@ -131,12 +157,13 @@ class Responder:
 
     def expire_blocks(self) -> None:
         now = time.time()
-        for ip, exp in list(self._blocks.items()):
+        for ip, exp in list(self._load_state().items()):
             if exp and exp < now:
                 log.info("block on %s expired", ip)
                 self.unblock_ip(ip)
 
     def list_blocks(self) -> dict[str, float]:
+        self._blocks = self._load_state()
         return dict(self._blocks)
 
     def kill_process(self, pid: int, reason: str = "") -> bool:
@@ -178,17 +205,7 @@ class Responder:
     def _nft_setup(self) -> bool:
         if self._nft_ready:
             return True
-        script = f"""
-table inet {NFT_TABLE} {{
-  set blocked4 {{ type ipv4_addr; flags interval; }}
-  set blocked6 {{ type ipv6_addr; flags interval; }}
-  chain input {{ type filter hook input priority -10; policy accept;
-    ip saddr @blocked4 drop
-    ip6 saddr @blocked6 drop }}
-  chain output {{ type filter hook output priority -10; policy accept;
-    ip daddr @blocked4 drop
-    ip6 daddr @blocked6 drop }}
-}}"""
+        script = NFT_SETUP_SCRIPT
         r = subprocess.run(["nft", "-f", "-"], input=script, capture_output=True, text=True)
         # Table already existing is fine; nft re-declaring identical objects succeeds.
         self._nft_ready = r.returncode == 0 or "exists" in r.stderr

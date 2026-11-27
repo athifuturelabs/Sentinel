@@ -24,6 +24,8 @@ def cmd_run(cfg, args) -> int:
         cfg["response"]["dry_run"] = False
     if args.ids:
         cfg["monitors"]["ids"]["enabled"] = True
+    if args.dashboard:
+        cfg["dashboard"]["enabled"] = True
     Engine(cfg).run()
     return 0
 
@@ -113,6 +115,49 @@ def cmd_firewall(cfg, args) -> int:
     return 0 if ok else 1
 
 
+def cmd_dashboard(cfg, args) -> int:
+    from sentinel.dashboard import serve
+    if args.host:
+        cfg["dashboard"]["host"] = args.host
+    if args.port:
+        cfg["dashboard"]["port"] = args.port
+    serve(cfg)
+    return 0
+
+
+def cmd_yara(cfg, args) -> int:
+    from sentinel.alerts import AlertManager
+    from sentinel.monitors.yaramon import match_alert
+    from sentinel.response import Responder
+    from sentinel.yarascan import YaraScanner
+    ycfg = cfg["monitors"]["yara"]
+    try:
+        sc = YaraScanner(ycfg["rule_dirs"] + (args.rules or []), ycfg["include_bundled"],
+                         ycfg["max_file_mb"], ycfg["exclude"])
+    except RuntimeError as e:
+        print(e, file=sys.stderr)
+        return 2
+    am = AlertManager({**cfg["alerts"], "dedup_seconds": 0, "min_severity": "info"})
+    resp = Responder({**cfg["response"], "dry_run": not args.quarantine}, cfg["state_dir"])
+    hits = files = 0
+    for target in args.paths:
+        if args.pid:
+            matches = sc.scan_pid(int(target))
+            files += 1
+        else:
+            matches = []
+            for p in sc.iter_files(target):
+                files += 1
+                matches += sc.scan_file(p)
+        for m in matches:
+            hits += 1
+            am.emit(match_alert(m))
+            if args.quarantine and not m.target.startswith("pid:"):
+                resp.quarantine(m.target)
+    print(f"\nYARA: scanned {files} target(s), {hits} match(es).")
+    return 3 if hits else 0
+
+
 def cmd_alerts(cfg, args) -> int:
     path = cfg["alerts"]["jsonl_path"]
     try:
@@ -137,6 +182,7 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("run", help="start continuous monitoring")
     r.add_argument("--arm", action="store_true", help="enable active response for real (not dry-run)")
     r.add_argument("--ids", action="store_true", help="enable packet IDS (root + scapy)")
+    r.add_argument("--dashboard", action="store_true", help="serve the web dashboard alongside")
     r.set_defaults(fn=cmd_run)
 
     a = sub.add_parser("audit", help="security hardening audit with score")
@@ -160,6 +206,18 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--apply", action="store_true")
     f.add_argument("--force", action="store_true")
     f.set_defaults(fn=cmd_firewall)
+
+    d = sub.add_parser("dashboard", help="serve the web dashboard (standalone)")
+    d.add_argument("--host")
+    d.add_argument("--port", type=int)
+    d.set_defaults(fn=cmd_dashboard)
+
+    y = sub.add_parser("yara-scan", help="scan files/dirs (or --pid process memory) with YARA rules")
+    y.add_argument("paths", nargs="+")
+    y.add_argument("--rules", nargs="*", help="extra rule files/dirs")
+    y.add_argument("--pid", action="store_true", help="treat targets as PIDs and scan memory (root)")
+    y.add_argument("--quarantine", action="store_true", help="move matching files to quarantine")
+    y.set_defaults(fn=cmd_yara)
 
     al = sub.add_parser("alerts", help="show recent alerts")
     al.add_argument("-n", type=int, default=50)

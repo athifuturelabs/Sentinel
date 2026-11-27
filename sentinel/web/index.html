@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel Console</title>
+<style>
+:root {
+  --bg: #f4f5f7; --panel: #ffffff; --panel-2: #f9fafb; --line: #e3e5e9; --text: #16181d; --muted: #6a7180;
+  --accent: #2f6fde; --ok: #1f8a4c; --info: #8a93a3; --low: #2b8fb3; --medium: #c98a00; --high: #d4562a; --critical: #c4213a;
+  --chip: #eef0f3; --shadow: 0 1px 2px rgba(16,24,40,.06);
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --sans: ui-sans-serif, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0c0e12; --panel: #14171d; --panel-2: #181c23; --line: #252a33; --text: #e6e8ec; --muted: #8b93a1;
+    --accent: #5b93f5; --ok: #3fbf78; --info: #6f7887; --low: #45b2d6; --medium: #e6a817; --high: #f0703f; --critical: #ff4d63;
+    --chip: #1e232b; --shadow: none;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0c0e12; --panel: #14171d; --panel-2: #181c23; --line: #252a33; --text: #e6e8ec; --muted: #8b93a1;
+  --accent: #5b93f5; --ok: #3fbf78; --info: #6f7887; --low: #45b2d6; --medium: #e6a817; --high: #f0703f; --critical: #ff4d63;
+  --chip: #1e232b; --shadow: none;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--sans); }
+button, input, select { font: inherit; color: inherit; }
+.wrap { max-width: 1440px; margin: 0 auto; padding: 0 16px 40px; }
+header { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.bar { max-width: 1440px; margin: 0 auto; padding: 12px 16px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: .2px; font-size: 15px; }
+.brand svg { color: var(--accent); }
+.spacer { flex: 1; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px;
+  font-weight: 600; border: 1px solid var(--line); background: var(--panel); white-space: nowrap; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.dot.live { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
+.mode-armed { color: var(--critical); border-color: color-mix(in srgb, var(--critical) 50%, var(--line)); }
+.mode-dry-run { color: var(--medium); border-color: color-mix(in srgb, var(--medium) 50%, var(--line)); }
+.meta { color: var(--muted); font-size: 12px; font-family: var(--mono); }
+.icon-btn { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; cursor: pointer; }
+
+.kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin: 18px 0; }
+.kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; box-shadow: var(--shadow); }
+.kpi .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .6px; }
+.kpi .value { font-size: 28px; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.kpi .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.kpi.crit .value { color: var(--critical); } .kpi.high .value { color: var(--high); }
+
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); margin-bottom: 16px; min-width: 0; }
+.panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .7px; color: var(--muted); margin: 0; font-weight: 650; }
+.ph { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.pb { padding: 14px 16px; }
+
+#chart { width: 100%; max-width: 100%; height: 150px; display: block; }
+.kpis, .grid > * { min-width: 0; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; background: var(--c); vertical-align: -1px; }
+
+.filters { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.chip { border: 1px solid var(--line); background: var(--chip); border-radius: 999px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+input[type=text], input[type=number], select { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-width: 0; }
+input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.btn { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 6px 12px; cursor: pointer; font-weight: 600; white-space: nowrap; }
+.btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+.btn:disabled { opacity: .55; cursor: progress; }
+
+.table-wrap { overflow-x: auto; max-height: 620px; overflow-y: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { position: sticky; top: 0; background: var(--panel); text-align: left; font-weight: 600; color: var(--muted); font-size: 12px;
+  padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr.alert-row { cursor: pointer; }
+tr.alert-row:hover td { background: var(--panel-2); }
+td.time { font-family: var(--mono); color: var(--muted); white-space: nowrap; font-size: 12px; }
+td.src { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+.sev { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .4px; padding: 1px 8px; border-radius: 5px;
+  color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); text-transform: uppercase; }
+.ind { font-family: var(--mono); font-size: 12px; color: var(--muted); word-break: break-all; }
+.ind b { color: var(--text); font-weight: 500; }
+tr.detail td { background: var(--panel-2); }
+pre { margin: 0; font: 12px/1.5 var(--mono); white-space: pre-wrap; word-break: break-all; }
+.empty { color: var(--muted); padding: 28px 16px; text-align: center; }
+
+.list { list-style: none; margin: 0; padding: 0; }
+.list li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.list li:last-child { border-bottom: 0; }
+.list .grow { flex: 1; min-width: 0; }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+.small { font-size: 12px; color: var(--muted); }
+.row { display: flex; gap: 8px; }
+.row > input { flex: 1; }
+.score { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.score .n { font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.meter { height: 8px; background: var(--chip); border-radius: 999px; overflow: hidden; margin-bottom: 12px; }
+.meter > div { height: 100%; background: var(--c); border-radius: 999px; transition: width .4s; }
+.st { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 4px; min-width: 40px; text-align: center; }
+.st.PASS { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.st.WARN { color: var(--medium); background: color-mix(in srgb, var(--medium) 14%, transparent); }
+.st.FAIL { color: var(--critical); background: color-mix(in srgb, var(--critical) 14%, transparent); }
+.st.SKIP { color: var(--muted); background: var(--chip); }
+.fix { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.mon { display: inline-flex; align-items: center; gap: 6px; margin: 0 6px 6px 0; }
+
+.overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: grid; place-items: center; z-index: 20; padding: 16px; }
+.login { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 24px; width: 100%; max-width: 420px; }
+.login h1 { font-size: 18px; margin: 0 0 6px; }
+.login p { color: var(--muted); margin: 0 0 16px; font-size: 13px; }
+.toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg);
+  padding: 8px 14px; border-radius: 8px; font-size: 13px; z-index: 30; opacity: 0; transition: opacity .2s; pointer-events: none; }
+.toast.show { opacity: 1; }
+[hidden] { display: none !important; }
+
+@media (max-width: 1100px) { .grid { grid-template-columns: minmax(0, 1fr); } .kpis { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 600px) {
+  .kpis { grid-template-columns: repeat(2, 1fr); gap: 8px; } .kpi .value { font-size: 22px; }
+  .hide-sm { display: none; } td, th { padding: 7px 8px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z"/><path d="m9 12 2 2 4-4"/></svg>
+      Sentinel
+    </div>
+    <span class="pill" id="engine"><span class="dot" id="engine-dot"></span><span id="engine-text">connecting…</span></span>
+    <span class="pill" id="mode">response: –</span>
+    <span class="spacer"></span>
+    <span class="meta hide-sm" id="host"></span>
+    <span class="meta" id="updated"></span>
+    <button class="icon-btn" id="theme" title="Toggle theme" aria-label="Toggle theme">◐</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <section class="kpis" aria-label="Summary">
+    <div class="kpi"><div class="label">Alerts · 24h</div><div class="value" id="k-total">–</div><div class="sub" id="k-total-sub">&nbsp;</div></div>
+    <div class="kpi crit"><div class="label">Critical · 24h</div><div class="value" id="k-crit">–</div><div class="sub">needs attention</div></div>
+    <div class="kpi high"><div class="label">High · 24h</div><div class="value" id="k-high">–</div><div class="sub">&nbsp;</div></div>
+    <div class="kpi"><div class="label">Attacker IPs · 24h</div><div class="value" id="k-ips">–</div><div class="sub" id="k-ips-sub">&nbsp;</div></div>
+    <div class="kpi"><div class="label">Blocked IPs</div><div class="value" id="k-blocked">–</div><div class="sub" id="k-blocked-sub">&nbsp;</div></div>
+    <div class="kpi"><div class="label">Security score</div><div class="value" id="k-score">–</div><div class="sub">from last audit</div></div>
+  </section>
+
+  <div class="grid">
+    <main>
+      <section class="panel">
+        <div class="ph"><h2>Activity · last 24h</h2><span class="spacer"></span>
+          <div class="legend" id="legend"></div></div>
+        <div class="pb"><svg id="chart" role="img" aria-label="Alerts per hour by severity"></svg></div>
+      </section>
+
+      <section class="panel">
+        <div class="ph">
+          <h2>Alerts</h2><span class="small" id="alert-count"></span><span class="spacer"></span>
+          <div class="filters" id="sev-filters" role="group" aria-label="Severity filter"></div>
+          <select id="src-filter" aria-label="Source filter"><option value="">all sources</option></select>
+          <input type="text" id="search" placeholder="Search IP, path, rule…" aria-label="Search alerts">
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Time</th><th>Severity</th><th class="hide-sm">Source</th><th>Alert</th><th class="hide-sm">Indicators</th></tr></thead>
+            <tbody id="alerts"></tbody>
+          </table>
+          <div class="empty" id="alerts-empty" hidden>No alerts match. Quiet is good.</div>
+        </div>
+      </section>
+    </main>
+
+    <aside>
+      <section class="panel">
+        <div class="ph"><h2>Monitors</h2></div>
+        <div class="pb" id="monitors"><span class="small">Engine not running — start with <span class="mono">sentinel run --dashboard</span></span></div>
+      </section>
+
+      <section class="panel">
+        <div class="ph"><h2>Blocked IPs</h2><span class="spacer"></span><span class="small" id="dry-note"></span></div>
+        <div class="pb">
+          <form class="row" id="block-form" autocomplete="off">
+            <input type="text" id="block-ip" placeholder="IP address" aria-label="IP to block" required>
+            <select id="block-ttl" aria-label="Block duration">
+              <option value="3600">1 hour</option><option value="86400">24 hours</option>
+              <option value="604800">7 days</option><option value="0">permanent</option>
+            </select>
+            <button class="btn" type="submit">Block</button>
+          </form>
+          <ul class="list" id="blocks" style="margin-top:8px"></ul>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="ph"><h2>Hardening audit</h2><span class="spacer"></span>
+          <button class="btn ghost" id="audit-btn">Run audit</button></div>
+        <div class="pb" id="audit"><span class="small">Run an audit to score this machine's configuration.</span></div>
+      </section>
+
+      <section class="panel">
+        <div class="ph"><h2>YARA malware scan</h2></div>
+        <div class="pb">
+          <form class="row" id="yara-form" autocomplete="off">
+            <input type="text" id="yara-path" placeholder="/path/to/scan" aria-label="Path to scan" required>
+            <button class="btn" type="submit" id="yara-btn">Scan</button>
+          </form>
+          <div id="yara-out" style="margin-top:10px"></div>
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<div class="overlay" id="login" hidden>
+  <form class="login" id="login-form">
+    <h1>Sentinel console</h1>
+    <p>Enter the access token printed when the dashboard started (also in <span class="mono">~/.sentinel/dashboard_token</span>).</p>
+    <div class="row"><input type="text" id="token-in" placeholder="token" aria-label="Access token" autofocus>
+      <button class="btn" type="submit">Unlock</button></div>
+    <p class="small" id="login-err" style="color:var(--critical);margin:10px 0 0"></p>
+  </form>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+"use strict";
+const SEVS = ["critical", "high", "medium", "low", "info"];
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k) { try { return sessionStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { sessionStorage.setItem(k, v); } catch {} },
+  lget(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  lset(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
+
+// Build DOM safely: every string goes through textContent (alert data is attacker-controlled).
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "style") el.style.cssText = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
+  return el;
+}
+const sevColor = (s) => `var(--${s})`;
+const fmtTime = (ts) => { const d = new Date(ts * 1000); return d.toLocaleString(undefined, { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }); };
+const fmtDur = (s) => s < 60 ? `${Math.round(s)}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 86400 ? `${(s / 3600).toFixed(1)}h` : `${(s / 86400).toFixed(1)}d`;
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2600); }
+
+// ---------- theme ----------
+(function () {
+  const saved = store.lget("sentinel-theme");
+  if (saved) document.documentElement.dataset.theme = saved;
+  $("theme").onclick = () => {
+    const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+    const cur = document.documentElement.dataset.theme || (dark ? "dark" : "light");
+    const next = cur === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next; store.lset("sentinel-theme", next); renderChart();
+  };
+})();
+
+// ---------- auth ----------
+let token = "";
+const hashTok = new URLSearchParams(location.hash.slice(1)).get("token");
+if (hashTok) { token = hashTok; store.set("sentinel-token", token); history.replaceState(null, "", location.pathname); }
+else token = store.get("sentinel-token") || "";
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body ? "POST" : "GET",
+    headers: { "X-Sentinel-Token": token, ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 401) { showLogin("Invalid or missing token."); throw new Error("unauthorized"); }
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+function showLogin(err) { $("login").hidden = false; $("login-err").textContent = token ? err || "" : ""; $("token-in").focus(); }
+$("login-form").onsubmit = (e) => { e.preventDefault(); token = $("token-in").value.trim(); store.set("sentinel-token", token); $("login").hidden = true; refresh(); };
+
+// ---------- state ----------
+const state = { alerts: [], status: {}, blocks: [], sev: new Set(SEVS.filter(s => s !== "info")), src: "", q: "", open: new Set() };
+
+// severity filter chips
+for (const s of SEVS) {
+  const b = h("button", { class: "chip", type: "button", "aria-pressed": String(state.sev.has(s)), style: `--c:${sevColor(s)}` }, s);
+  b.onclick = () => { state.sev.has(s) ? state.sev.delete(s) : state.sev.add(s); b.setAttribute("aria-pressed", String(state.sev.has(s))); renderAlerts(); };
+  $("sev-filters").append(b);
+}
+$("legend").append(...SEVS.slice(0, 4).map(s => h("span", { style: `--c:${sevColor(s)}` }, s)));
+$("src-filter").onchange = (e) => { state.src = e.target.value; renderAlerts(); };
+$("search").oninput = (e) => { state.q = e.target.value.toLowerCase(); renderAlerts(); };
+
+// ---------- rendering ----------
+function renderStatus() {
+  const st = state.status;
+  const live = !!st.engine_running;
+  $("engine-dot").className = "dot" + (live ? " live" : "");
+  $("engine-text").textContent = live ? `engine running · up ${fmtDur(st.now - st.started)}` : "engine offline";
+  const mode = st.response_mode || "off";
+  $("mode").className = "pill mode-" + mode;
+  $("mode").textContent = "response: " + mode;
+  $("host").textContent = st.hostname ? `${st.hostname} · ${st.platform || ""}` : "";
+  $("dry-note").textContent = mode === "armed" ? "" : "dry-run: actions are logged only";
+  $("k-blocked").textContent = st.blocked ?? "–";
+  if (st.audit_score != null) $("k-score").textContent = st.audit_score;
+  const mon = $("monitors"); mon.replaceChildren();
+  if (live && st.monitors) {
+    mon.append(...st.monitors.map(m => h("span", { class: "pill mon" }, h("span", { class: "dot live" }), m)));
+    mon.append(h("div", { class: "small", style: "margin-top:4px" },
+      `threat intel: ${st.intel ?? 0} entries · firewall backend: ${st.backend || "?"}`));
+  } else {
+    mon.append(h("span", { class: "small" }, "Engine not running — start with ", h("span", { class: "mono" }, "sentinel run --dashboard")));
+  }
+}
+
+function indicatorsNode(a) {
+  const ind = a.indicators || {};
+  return h("span", { class: "ind" }, ...Object.entries(ind).filter(([, v]) => v != null && v !== "")
+    .flatMap(([k, v], i) => [i ? "  " : "", `${k}=`, h("b", {}, String(v))]));
+}
+
+function filtered() {
+  return state.alerts.filter(a => state.sev.has(a.severity) && (!state.src || a.source === state.src) &&
+    (!state.q || JSON.stringify(a).toLowerCase().includes(state.q)));
+}
+
+function renderAlerts() {
+  const rows = filtered().slice().reverse().slice(0, 500);
+  const tb = $("alerts"); tb.replaceChildren();
+  for (const a of rows) {
+    const id = `${a.timestamp}|${a.title}|${JSON.stringify(a.indicators)}`;
+    const tr = h("tr", { class: "alert-row", tabindex: "0", "aria-expanded": String(state.open.has(id)) },
+      h("td", { class: "time" }, fmtTime(a.timestamp)),
+      h("td", {}, h("span", { class: "sev", style: `--c:${sevColor(a.severity)}` }, a.severity)),
+      h("td", { class: "src hide-sm" }, a.source),
+      h("td", {}, a.title),
+      h("td", { class: "hide-sm" }, indicatorsNode(a)));
+    const toggle = () => { state.open.has(id) ? state.open.delete(id) : state.open.add(id); renderAlerts(); };
+    tr.onclick = toggle; tr.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
+    tb.append(tr);
+    if (state.open.has(id)) {
+      const ip = (a.indicators || {}).ip;
+      tb.append(h("tr", { class: "detail" }, h("td", { colspan: "5" },
+        h("pre", {}, JSON.stringify({ indicators: a.indicators, details: a.details }, null, 2)),
+        ip ? h("div", { style: "margin-top:8px" }, h("button", { class: "btn", type: "button", onclick: (e) => { e.stopPropagation(); blockIp(ip, 86400); } }, `Block ${ip} for 24h`)) : null)));
+    }
+  }
+  $("alerts-empty").hidden = rows.length > 0;
+  $("alert-count").textContent = `${filtered().length} shown`;
+  const srcs = [...new Set(state.alerts.map(a => a.source))].sort();
+  const sel = $("src-filter");
+  if (sel.options.length - 1 !== srcs.length) {
+    sel.replaceChildren(h("option", { value: "" }, "all sources"), ...srcs.map(s => h("option", { value: s }, s)));
+    sel.value = state.src;
+  }
+}
+
+function renderKpis() {
+  const since = Date.now() / 1000 - 86400;
+  const day = state.alerts.filter(a => a.timestamp >= since);
+  const c = Object.fromEntries(SEVS.map(s => [s, 0]));
+  day.forEach(a => c[a.severity]++);
+  $("k-total").textContent = day.length;
+  $("k-total-sub").textContent = `${c.medium} medium · ${c.low} low`;
+  $("k-crit").textContent = c.critical;
+  $("k-high").textContent = c.high;
+  const ips = new Set(day.filter(a => a.indicators && a.indicators.ip && ["high", "critical"].includes(a.severity)).map(a => a.indicators.ip));
+  $("k-ips").textContent = ips.size;
+  $("k-ips-sub").textContent = "high/critical sources";
+}
+
+function renderChart() {
+  const svg = $("chart"); svg.replaceChildren();
+  const W = svg.clientWidth || 800, H = 150, padL = 28, padB = 20, padT = 6;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const now = Date.now() / 1000, start = now - 86400, buckets = 24;
+  const data = Array.from({ length: buckets }, () => Object.fromEntries(SEVS.map(s => [s, 0])));
+  state.alerts.forEach(a => { if (a.timestamp >= start) data[Math.min(buckets - 1, Math.floor((a.timestamp - start) / 3600))][a.severity]++; });
+  const order = ["low", "medium", "high", "critical"];
+  const totals = data.map(d => order.reduce((n, s) => n + d[s], 0));
+  const max = Math.max(4, ...totals);
+  const ns = "http://www.w3.org/2000/svg";
+  const el = (t, a) => { const e = document.createElementNS(ns, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
+  const css = getComputedStyle(document.documentElement);
+  const plotH = H - padB - padT, bw = (W - padL) / buckets;
+  for (let i = 0; i <= 2; i++) {
+    const y = padT + plotH - (plotH * i) / 2;
+    svg.append(el("line", { x1: padL, x2: W, y1: y, y2: y, stroke: css.getPropertyValue("--line"), "stroke-width": 1 }));
+    const t = el("text", { x: padL - 6, y: y + 4, "text-anchor": "end", "font-size": 10, fill: css.getPropertyValue("--muted") });
+    t.textContent = Math.round((max * i) / 2); svg.append(t);
+  }
+  data.forEach((d, i) => {
+    let y = padT + plotH;
+    const x = padL + i * bw + 2, w = Math.max(2, bw - 4);
+    for (const s of order) {
+      if (!d[s]) continue;
+      const hgt = (d[s] / max) * plotH;
+      y -= hgt;
+      const r = el("rect", { x, y, width: w, height: Math.max(1, hgt - 1), rx: 2, fill: css.getPropertyValue("--" + s) });
+      const tt = el("title", {}); tt.textContent = `${totals[i]} alerts (${order.filter(k => d[k]).map(k => `${d[k]} ${k}`).join(", ")})`;
+      r.append(tt); svg.append(r);
+    }
+    if (i % 4 === 0) {
+      const t = el("text", { x: x + w / 2, y: H - 5, "text-anchor": "middle", "font-size": 10, fill: css.getPropertyValue("--muted") });
+      const d0 = new Date((start + i * 3600) * 1000); t.textContent = `${String(d0.getHours()).padStart(2, "0")}:00`; svg.append(t);
+    }
+  });
+}
+
+function renderBlocks() {
+  const ul = $("blocks"); ul.replaceChildren();
+  if (!state.blocks.length) { ul.append(h("li", {}, h("span", { class: "small" }, "No IPs blocked."))); return; }
+  const now = Date.now() / 1000;
+  for (const b of state.blocks) {
+    ul.append(h("li", {},
+      h("span", { class: "grow mono" }, b.ip),
+      h("span", { class: "small" }, b.expires ? `${fmtDur(Math.max(0, b.expires - now))} left` : "permanent"),
+      h("button", { class: "btn ghost", type: "button", onclick: () => unblockIp(b.ip) }, "Unblock")));
+  }
+}
+
+function renderAudit(a) {
+  const box = $("audit"); box.replaceChildren();
+  if (!a || a.score == null) { box.append(h("span", { class: "small" }, "Run an audit to score this machine's configuration.")); return; }
+  const color = a.score >= 85 ? "ok" : a.score >= 65 ? "medium" : "critical";
+  $("k-score").textContent = a.score;
+  box.append(h("div", { class: "score" }, h("span", { class: "n", style: `color:var(--${color})` }, a.score), h("span", { class: "small" }, `/ 100 · ${fmtTime(a.time)}`)),
+    h("div", { class: "meter", style: `--c:var(--${color})` }, h("div", { style: `width:${a.score}%` })));
+  const rank = { FAIL: 0, WARN: 1, PASS: 2, SKIP: 3 };
+  const ul = h("ul", { class: "list" });
+  const sorted = a.findings.slice().sort((x, y) => rank[x.status] - rank[y.status]);
+  const quiet = sorted.filter(f => f.status === "PASS" || f.status === "SKIP");
+  for (const f of sorted) {
+    if (!state.showPassed && (f.status === "PASS" || f.status === "SKIP")) continue;
+    ul.append(h("li", { style: "align-items:flex-start" }, h("span", { class: "st " + f.status }, f.status),
+      h("div", { class: "grow" }, h("div", {}, f.check), h("div", { class: "small", style: "word-break:break-word" }, f.detail),
+        (f.status === "FAIL" || f.status === "WARN") && f.fix ? h("div", { class: "fix" }, "→ " + f.fix) : null)));
+  }
+  box.append(ul);
+  if (quiet.length) box.append(h("button", { class: "btn ghost", type: "button", style: "margin-top:8px;width:100%",
+    onclick: () => { state.showPassed = !state.showPassed; renderAudit(a); } },
+    state.showPassed ? "Hide passed checks" : `Show ${quiet.length} passed / skipped checks`));
+}
+
+// ---------- actions ----------
+async function blockIp(ip, ttl) {
+  try { const r = await api("/api/block", { ip, ttl }); toast(r.ok ? (r.dry_run ? `Dry-run: would block ${ip}` : `Blocked ${ip}`) : `Failed: ${r.error || ""}`); refresh(); }
+  catch (e) { toast(e.message); }
+}
+async function unblockIp(ip) {
+  try { const r = await api("/api/unblock", { ip }); toast(r.ok ? `Unblocked ${ip}` : "Unblock failed"); refresh(); } catch (e) { toast(e.message); }
+}
+$("block-form").onsubmit = (e) => { e.preventDefault(); const ip = $("block-ip").value.trim(); if (ip) { blockIp(ip, +$("block-ttl").value); $("block-ip").value = ""; } };
+$("audit-btn").onclick = async () => {
+  const b = $("audit-btn"); b.disabled = true; b.textContent = "Auditing…";
+  try { renderAudit(await api("/api/audit", {})); } catch (e) { toast(e.message); }
+  b.disabled = false; b.textContent = "Run audit";
+};
+$("yara-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const b = $("yara-btn"), out = $("yara-out"); b.disabled = true; b.textContent = "Scanning…"; out.replaceChildren();
+  try {
+    const r = await api("/api/yara-scan", { path: $("yara-path").value.trim() });
+    if (r.error) out.append(h("div", { class: "small", style: "color:var(--critical)" }, r.error));
+    else {
+      out.append(h("div", { class: "small" }, `${r.files} files scanned in ${r.seconds}s · `,
+        h("b", { style: `color:var(--${r.matches.length ? "critical" : "ok"})` }, `${r.matches.length} match(es)`)));
+      const ul = h("ul", { class: "list" });
+      r.matches.slice(0, 100).forEach(m => ul.append(h("li", { style: "align-items:flex-start" },
+        h("span", { class: "sev", style: `--c:${sevColor(m.severity)}` }, m.severity),
+        h("div", { class: "grow" }, h("div", {}, m.rule), h("div", { class: "mono small", style: "word-break:break-all" }, m.target)))));
+      out.append(ul);
+    }
+  } catch (err) { out.append(h("div", { class: "small", style: "color:var(--critical)" }, err.message)); }
+  b.disabled = false; b.textContent = "Scan";
+};
+
+// ---------- polling ----------
+let busy = false;
+async function refresh() {
+  if (busy || !token) { if (!token) showLogin(); return; }
+  busy = true;
+  try {
+    const [st, al, bl] = await Promise.all([api("/api/status"), api("/api/alerts?limit=5000"), api("/api/blocks")]);
+    state.status = st; state.alerts = al; state.blocks = bl;
+    renderStatus(); renderKpis(); renderAlerts(); renderChart(); renderBlocks();
+    $("updated").textContent = "updated " + new Date().toLocaleTimeString(undefined, { hour12: false });
+  } catch (e) { if (e.message !== "unauthorized") $("updated").textContent = "connection lost"; }
+  busy = false;
+}
+api("/api/audit").then(a => { if (a && a.score != null) renderAudit(a); }).catch(() => {});
+addEventListener("resize", () => renderChart());
+refresh(); setInterval(refresh, 5000);
+</script>
+</body>
+</html>
