@@ -435,3 +435,13 @@ def test_trusted_live_process(cfg, ctx):
     finally:
         proc.kill()
         _sh.rmtree("/tmp/appimage_extracted_test1234", ignore_errors=True)
+
+
+def test_trusted_file_checked_in_process_namespace(cfg, ctx, tmp_path):
+    """The exe path may not exist outside the process (snap/container private /tmp)."""
+    pm = _pm(cfg, ctx, [])
+    me = os.getpid()
+    real = os.readlink(f"/proc/{me}/exe")
+    assert pm._exe_file_safe(real, None, me) == pm._exe_file_safe(real, None)   # same view for us
+    # a path that only resolves via /proc/<pid>/root
+    assert pm._exe_file_safe("/does/not/exist", None, me) is False

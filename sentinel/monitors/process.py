@@ -44,14 +44,22 @@ class ProcessMonitor(Monitor):
         return rule
 
     @staticmethod
-    def _exe_file_safe(exe: str, user: str | None) -> bool:
+    def _exe_file_safe(exe: str, user: str | None, pid: int | None = None) -> bool:
         """The binary must not be writable by group/others and must belong to root or the process owner.
 
         Otherwise anyone able to write that file could run code under the trusted label.
+        The file is looked up through /proc/<pid>/root first: snaps and containers have their own
+        /tmp, so the same path can name a different file (or nothing) outside the process.
         """
-        try:
-            st = os.stat(exe)
-        except OSError:
+        st = None
+        candidates = ([f"/proc/{pid}/root{exe}"] if pid else []) + [exe]
+        for path in candidates:
+            try:
+                st = os.stat(path)
+                break
+            except OSError:
+                continue
+        if st is None:
             return False
         if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
             return False
@@ -74,7 +82,7 @@ class ProcessMonitor(Monitor):
                 continue
             if rule.get("name") and not fnmatch.fnmatchcase(info.get("name") or "", rule["name"]):
                 continue
-            if not self._exe_file_safe(exe, info.get("username")):
+            if not self._exe_file_safe(exe, info.get("username"), info.get("pid")):
                 self.log.warning("trusted rule %s matched %s but the file is writable by others; not trusting it",
                                  rule["exe"], exe)
                 continue
