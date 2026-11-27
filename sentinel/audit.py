@@ -93,8 +93,18 @@ def check_firewall() -> list[Finding]:
         return [Finding(PASS if "enabled" in out.lower() else FAIL, "macOS firewall", out.strip() or "unknown",
                         "socketfilterfw --setglobalstate on")]
     if shutil.which("ufw"):
+        # `ufw status` needs root; the config files are world-readable.
+        conf = _read("/etc/ufw/ufw.conf") or ""
+        default = _read("/etc/default/ufw") or ""
+        enabled = re.search(r"^\s*ENABLED\s*=\s*yes", conf, re.M | re.I)
+        deny_in = re.search(r'^\s*DEFAULT_INPUT_POLICY\s*=\s*"?(DROP|REJECT)', default, re.M)
+        if enabled and deny_in:
+            return [Finding(PASS, "Host firewall", "ufw enabled, default deny incoming")]
+        if enabled:
+            return [Finding(WARN, "Host firewall", "ufw enabled but default input policy is not deny",
+                            "ufw default deny incoming")]
         out = _sh(["ufw", "status"])
-        if "active" in out.lower() and "inactive" not in out.lower():
+        if "status: active" in out.lower():
             return [Finding(PASS, "Host firewall", "ufw active")]
     if shutil.which("nft"):
         out = _sh(["nft", "list", "ruleset"])
@@ -202,7 +212,7 @@ def check_kernel() -> list[Finding]:
         if cur is None:
             continue
         cur = cur.strip()
-        ok = cur == val or (key.endswith("kptr_restrict") and cur in ("1", "2"))
+        ok = cur == val or (key.endswith(("kptr_restrict", "rp_filter")) and cur in ("1", "2"))
         out.append(Finding(PASS if ok else WARN, f"sysctl {key.replace('/', '.')}", f"{cur} ({desc})",
                            f"sysctl -w {key.replace('/', '.')}={val}"))
     return out
@@ -226,7 +236,9 @@ def check_suid() -> list[Finding]:
     known = {"sudo", "su", "passwd", "chsh", "chfn", "newgrp", "gpasswd", "mount", "umount", "ping",
              "pkexec", "fusermount", "fusermount3", "ssh-keysign", "dbus-daemon-launch-helper",
              "polkit-agent-helper-1", "unix_chkpwd", "crontab", "at", "expiry", "chage", "wall",
-             "write", "ssh-agent", "Xorg.wrap", "ntfs-3g", "snap-confine", "staprun"}
+             "write", "ssh-agent", "Xorg.wrap", "ntfs-3g", "snap-confine", "staprun", "sudo.ws",
+             "newuidmap", "newgidmap", "pppd", "pam_extrausers_chkpwd", "utempter", "chrome-sandbox",
+             "Xorg", "ksu", "mount.nfs", "mount.cifs", "dmcrypt-get-device", "vmware-user-suid-wrapper"}
     odd = []
     seen_dirs = set()
     for d in ("/usr/bin", "/usr/sbin", "/bin", "/sbin", "/usr/local/bin", "/usr/lib", "/usr/libexec"):

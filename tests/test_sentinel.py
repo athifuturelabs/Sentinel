@@ -275,3 +275,14 @@ def test_nft_scripts_pass_nft_check():
     for script in (NFT_SETUP_SCRIPT, generate_nftables([22, 443], [53])):
         r = subprocess.run(["nft", "-c", "-f", "-"], input=script, capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
+
+
+def test_ufw_detected_from_config_without_root(tmp_path, monkeypatch):
+    from sentinel import audit
+    files = {"/etc/ufw/ufw.conf": "ENABLED=yes\n", "/etc/default/ufw": 'DEFAULT_INPUT_POLICY="DROP"\n'}
+    monkeypatch.setattr(audit.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(audit.shutil, "which", lambda n: "/usr/sbin/ufw" if n == "ufw" else None)
+    monkeypatch.setattr(audit, "_read", lambda p: files.get(p))
+    assert audit.check_firewall()[0].status == audit.PASS
+    files["/etc/default/ufw"] = 'DEFAULT_INPUT_POLICY="ACCEPT"\n'
+    assert audit.check_firewall()[0].status == audit.WARN
